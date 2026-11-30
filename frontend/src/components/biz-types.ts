@@ -6,6 +6,9 @@ export type FieldType =
 export interface FieldOption {
   label: string
   value: string | number
+  /** 语义色调键（如 'bug' / 'opt'）：只作 class 钩子，具体色值全在 styles.css 的 .t-* 里。
+   *  不给就按纯文本渲染，其它业务表的 select 字段因此零影响。 */
+  tone?: string
 }
 
 export interface Field {

@@ -10,6 +10,7 @@
 import { computed, onMounted, onUnmounted, ref } from 'vue'
 import { NButton, useDialog, useMessage } from 'naive-ui'
 import EmptyState from '@/components/EmptyState.vue'
+import { incidentToneClass } from '@/components/incident-options'
 import { api } from '@/api/client'
 import { useJumpStore } from '@/stores/jump'
 
@@ -265,7 +266,7 @@ function backupNow() {
                @click="jump.jumpToIncident(it.id)" @keydown.enter="jump.jumpToIncident(it.id)">
             <span class="dot" />
             <span class="cell-main">{{ it.title }}</span>
-            <span class="tag">{{ it.category || '未分类' }}</span>
+            <span class="tag" :class="incidentToneClass(it.category)">{{ it.category || '未分类' }}</span>
             <span class="days" :class="{ overdue: it.overdue }">
               {{ it.days_open === null ? '日期异常' : `挂起 ${it.days_open} 天` }}
             </span>
@@ -358,8 +359,12 @@ function backupNow() {
   background: var(--paper-2); border-radius: var(--r-xs); padding: 0 4px;
 }
 .tag {
-  flex: 0 0 auto; font-size: 11px; line-height: 18px; color: var(--ink-2);
-  border: 1px solid var(--line); border-radius: var(--r-xs); padding: 0 5px;
+  flex: 0 0 auto; font-size: 11px; line-height: 18px;
+  /* 配色交给 styles.css 的 .t-* 令牌；没有 tone 的记录（未分类）回落中性灰 */
+  color: var(--tone-fg, var(--ink-2));
+  background: var(--tone-bg, transparent);
+  border: 1px solid var(--tone-bd, var(--line));
+  border-radius: var(--r-xs); padding: 0 5px;
   max-width: 96px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
 }
 .days { flex: 0 0 auto; font-size: 11px; color: var(--ink-3); font-variant-numeric: tabular-nums; }

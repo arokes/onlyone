@@ -112,6 +112,29 @@ mark {
 .stat-tile .stat-value.ok { color: var(--success); }
 .stat-tile .stat-value.warn { color: var(--danger); }
 
+/* 语义色调胶囊（运维记录「类型」等）：页面只声明语义键（FieldOption.tone），
+   这里落到 --tone-fg / --tone-bg / --tone-bd 三个局部变量，视图不写死颜色。
+   底色取高亮度 HSL（L≈95%）保住色相，色相主要由 1px 边框和文字承担，
+   压在超期黄底 / 选中蓝底上轮廓依然清楚（边框对底色 1.74–2.08:1）；
+   文字对底色 5.46–6.63:1，全部过 AA。缺省值回落成中性灰，未分类不留白块。 */
+.tone-chip {
+  display: inline-block;
+  padding: 0 7px;
+  font-size: 12px;
+  line-height: 18px;
+  font-weight: 500;
+  white-space: nowrap;
+  color: var(--tone-fg, var(--ink-2));
+  background: var(--tone-bg, transparent);
+  border: 1px solid var(--tone-bd, var(--line));
+  border-radius: var(--r-xs);
+}
+.t-bug  { --tone-fg: #9e3b28; --tone-bg: #faeeea; --tone-bd: #dfbbb1; }
+.t-opt  { --tone-fg: #35577d; --tone-bg: #ecf2f9; --tone-bd: #9db5cd; }
+.t-req  { --tone-fg: #64497f; --tone-bg: #f3edf7; --tone-bd: #c8b6d2; }
+.t-plan { --tone-fg: #2c635c; --tone-bg: #eef6f6; --tone-bd: #a5c5c2; }
+.t-flow { --tone-fg: #446b4f; --tone-bg: #edf5ee; --tone-bd: #9fc1a3; }
+
 /* 运维记录超期行（BizCrud 的 rowClass 注入）：行底浅黄 + 左侧 3px 警示条。
    不用整行高饱和填充，避免和选中态 / hover 态打架。 */
 tr.row-overdue > td { background: var(--warn-soft); }

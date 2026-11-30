@@ -584,6 +584,14 @@ function renderCell(f: Field, row: Record<string, any>) {
       }, '复制'),
     ])
   }
+  // select 字段带 tone 时渲染成彩色胶囊（如运维记录的类型）；不带 tone 的走纯文本，
+  // 凭证类型 / 根目录分类这些表因此完全不受影响。
+  if (f.type === 'select') {
+    const option = f.options?.find(x => x.value === raw)
+    if (option?.tone) {
+      return h('span', { class: ['tone-chip', `t-${option.tone}`] }, option.label)
+    }
+  }
   return cellValue(row, f)
 }
 
