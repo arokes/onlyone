@@ -57,17 +57,17 @@ const linkFields: Field[] = [
 const incidentFields: Field[] = [
   { key: 'occurred_at', label: '发生时间', type: 'datetime', width: 160 },
   { key: 'category', label: '类型', type: 'select', width: 100, options: incidentCategoryOptions },
-  { key: 'system', label: '系统', width: 140 },
+  { key: 'system', label: '系统', width: 96 },
   { key: 'proposer', label: '提出人', width: 96 },
-  { key: 'company', label: '公司', width: 110 },
-  { key: 'symptom', label: '现象', type: 'rich', width: 170 },
+  { key: 'company', label: '公司', width: 80 },
+  { key: 'symptom', label: '现象', type: 'rich', width: 340 },
   { key: 'root_cause', label: '根因', type: 'rich', hideInTable: true },
   { key: 'action', label: '处置', type: 'rich', hideInTable: true },
   {
     key: 'status', label: '状态', type: 'select', width: 100,
     options: [{ label: '未关闭', value: 'open' }, { label: '已关闭', value: 'closed' }],
   },
-  { key: 'duration_min', label: '耗时(分)', type: 'number', width: 100 },
+  { key: 'duration_min', label: '耗时(分)', type: 'number', width: 76 },
   { key: 'project_id', label: '归属项目', type: 'project', width: 140 },
   { key: 'note', label: '备注', type: 'rich', hideInTable: true },
 ]
@@ -343,7 +343,8 @@ function shortTime(text: string): string {
             <span>运维记录<i v-if="counts.incidents" class="badge">{{ counts.incidents }}</i></span>
           </template>
           <biz-crud kind="incidents" title="运维记录" :fields="incidentFields"
-                    :project-id="activeId" :row-class="incidentRowClass" />
+                    :project-id="activeId" :row-class="incidentRowClass" tags-after="category"
+                    export-xlsx />
         </n-tab-pane>
 
         <n-tab-pane name="files">

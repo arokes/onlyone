@@ -17,17 +17,18 @@ import { useJumpStore } from '@/stores/jump'
 const fields: Field[] = [
   { key: 'occurred_at', label: '发生时间', type: 'datetime', width: 160 },
   { key: 'category', label: '类型', type: 'select', width: 100, options: typeOptions },
-  { key: 'system', label: '系统', width: 140 },
+  // 列顺序=表格顺序；标签由 BizCrud 按 tags-after="category" 插到类型后面
+  { key: 'system', label: '系统', width: 96 },
   { key: 'proposer', label: '提出人', width: 96 },
-  { key: 'company', label: '公司', width: 110 },
-  { key: 'symptom', label: '现象', type: 'rich', width: 170 },
+  { key: 'company', label: '公司', width: 80 },
+  { key: 'symptom', label: '现象', type: 'rich', width: 340 },
   { key: 'root_cause', label: '根因', type: 'rich', hideInTable: true },
   { key: 'action', label: '处置', type: 'rich', hideInTable: true },
   {
     key: 'status', label: '状态', type: 'select', width: 100,
     options: [{ label: '未关闭', value: 'open' }, { label: '已关闭', value: 'closed' }],
   },
-  { key: 'duration_min', label: '耗时(分)', type: 'number', width: 100 },
+  { key: 'duration_min', label: '耗时(分)', type: 'number', width: 76 },
   { key: 'project_id', label: '归属项目', type: 'project', width: 140 },
   { key: 'note', label: '备注', type: 'rich', hideInTable: true },
 ]
@@ -70,7 +71,8 @@ function clearOpen() {
     </p>
     <biz-crud
       kind="incidents" title="运维记录" :fields="fields" :filters="filters"
-      filter-key="incidents" :row-class="incidentRowClass"
+      filter-key="incidents" :row-class="incidentRowClass" tags-after="category"
+      export-xlsx
       :open-entry-id="openEntryId" @opened="clearOpen"
     />
   </div>

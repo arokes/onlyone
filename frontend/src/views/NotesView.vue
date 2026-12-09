@@ -10,15 +10,13 @@
  */
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { EditorContent, useEditor } from '@tiptap/vue-3'
-import StarterKit from '@tiptap/starter-kit'
-import TiptapImage from '@tiptap/extension-image'
-import { Table, TableCell, TableHeader, TableRow } from '@tiptap/extension-table'
-import { WikiLink } from '@/utils/wikiLink'
 import {
   NButton, NDropdown, NInput, NInputNumber, NModal, NSelect, NSwitch, NTag,
   useDialog, useMessage,
 } from 'naive-ui'
 import { api, TOKEN } from '@/api/client'
+import { noteExtensions } from '@/utils/note-extensions'
+import { sanitizeTableCells } from '@/utils/richtext'
 import EmptyState from '@/components/EmptyState.vue'
 import ImageLightbox from '@/components/ImageLightbox.vue'
 import { useJumpStore } from '@/stores/jump'
@@ -107,26 +105,6 @@ let loadingContent = false
 let uploadChain: Promise<void> = Promise.resolve()   // 多图串行，保证插入顺序
 let disposed = false
 
-/** 表格节点：在原生 Table 上加 rowHeight 属性（px）。
- *
- * Tiptap 没有行高概念（合并单元格下"行高"本身有歧义），这里用整表行高：
- * 属性随 content_json 持久化，渲染成 CSS 变量 --row-h，由单元格 height 生效。
- * 列宽仍走原生 resizable（写 colwidth，随文档保存，换设备不再重算跳动）。
- */
-const TableWithHeight = Table.extend({
-  addAttributes() {
-    return {
-      ...this.parent?.(),
-      rowHeight: {
-        default: null,
-        parseHTML: el => el.getAttribute('data-row-height'),
-        renderHTML: attrs => (attrs.rowHeight
-          ? { 'data-row-height': String(attrs.rowHeight), style: `--row-h:${attrs.rowHeight}px` }
-          : {}),
-      },
-    }
-  },
-})
 
 /** 双击图片看原图：正文宽度上限 720px，截图里的细节必须放大才能看清。
  *  单击保持 TipTap 的选中语义（图片 / 表格节点选中后拖拽或删除），不改默认行为。 */
@@ -141,23 +119,7 @@ function onDblClick(e: MouseEvent) {
 }
 
 const editor = useEditor({
-  extensions: [
-    StarterKit,
-    TiptapImage,
-    // allowTableNodeSelection 让点表格边缘可整表选中，方便删除 / 剪切。
-    TableWithHeight.configure({
-      resizable: true,
-      // 默认 5px 的命中区太窄，稍微偏一点就变成选中文字；8px 更好抓
-      handleWidth: 8,
-      lastColumnResizable: true,
-      allowTableNodeSelection: true,
-    }),
-    TableRow,
-    TableHeader,
-    TableCell,
-    // [[页面标题]] 的虚线下划线 + 点击跳转（只做装饰，不改文档结构）
-    WikiLink,
-  ],
+  extensions: noteExtensions,
   content: '',
   editorProps: {
     attributes: { class: 'tiptap-body' },
@@ -300,25 +262,6 @@ function commitDomColumnWidths(): boolean {
     console.error('[notes] 补写列宽失败', err)
     return false
   }
-}
-
-/** 单元格的 content 必须是 block+。空 content 的数据能被 Tiptap 容错加载，但一旦被
- *  setNodeMarkup 重建就会抛 `RangeError: Invalid content for node type tableCell`
- *  （导入的表格里常见，尤其是整块空白的权限矩阵）。打开笔记时统一补一个空段落，
- *  直接塞进单元格的行内节点（text/image）也包成段落。 */
-const INLINE_NODE_TYPES = new Set(['text', 'image', 'hardBreak'])
-
-function sanitizeTableCells(node: any): any {
-  if (Array.isArray(node)) return node.map(sanitizeTableCells)
-  if (!node || typeof node !== 'object') return node
-  const content: any[] | undefined = Array.isArray(node.content) ? node.content : undefined
-  if (node.type === 'tableCell' || node.type === 'tableHeader') {
-    const blocks = (content ?? []).filter(c => c && !INLINE_NODE_TYPES.has(c.type))
-    const inlines = (content ?? []).filter(c => c && INLINE_NODE_TYPES.has(c.type))
-    if (blocks.length) return { ...node, content: blocks.map(sanitizeTableCells) }
-    return { ...node, content: [{ type: 'paragraph', ...(inlines.length ? { content: inlines } : {}) }] }
-  }
-  return content ? { ...node, content: content.map(sanitizeTableCells) } : node
 }
 
 /** 把"还没固定列宽"的表格批量固化一次。

@@ -20,6 +20,7 @@ from .business import router as biz_router
 from .capture import router as capture_router
 from .credentials import router as cred_router
 from .duplicates import router as dup_router
+from .export_xlsx import router as export_router
 from .notes import router as notes_router
 from .overview import router as overview_router
 from .saved_views import router as views_router
@@ -197,6 +198,7 @@ def create_app(token: str) -> FastAPI:
     app.include_router(dup_router)       # 2026-11-25：重复文件报告（只读、按哈希聚合）
     app.include_router(views_router)     # 2026-11-25：保存视图（app_meta，不建表）
     app.include_router(tags_router)      # 2026-11-25：用户标签（entries.user_tags）
+    app.include_router(export_router)    # 2026-12-08：运维记录导出 Excel（含图片）
     app.include_router(capture_router)   # 2026-11-25：快速捕获（热键唤起的小窗写入）
 
     @app.middleware("http")

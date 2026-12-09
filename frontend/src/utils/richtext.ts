@@ -72,6 +72,28 @@ function renderText(node: PMNode | PMNode[] | undefined): string {
   return parts.join('').trim()
 }
 
+const INLINE_NODE_TYPES = new Set(['text', 'image', 'hardBreak'])
+
+/** 单元格的 content 必须是 block+。空 content 的数据能被 Tiptap 容错加载，但一旦被
+ *  setNodeMarkup 重建就会抛 `RangeError: Invalid content for node type tableCell`
+ *  （导入的表格里常见，尤其是整块空白的权限矩阵）。打开笔记时统一补一个空段落，
+ *  直接塞进单元格的行内节点（text/image）也包成段落。
+ *
+ *  编辑器与只读预览都要用：数据是同一份，容错规则也必须只有一份。
+ */
+export function sanitizeTableCells(node: any): any {
+  if (Array.isArray(node)) return node.map(sanitizeTableCells)
+  if (!node || typeof node !== 'object') return node
+  const content: any[] | undefined = Array.isArray(node.content) ? node.content : undefined
+  if (node.type === 'tableCell' || node.type === 'tableHeader') {
+    const blocks = (content ?? []).filter((c: any) => c && !INLINE_NODE_TYPES.has(c.type))
+    const inlines = (content ?? []).filter((c: any) => c && INLINE_NODE_TYPES.has(c.type))
+    if (blocks.length) return { ...node, content: blocks.map(sanitizeTableCells) }
+    return { ...node, content: [{ type: 'paragraph', ...(inlines.length ? { content: inlines } : {}) }] }
+  }
+  return content ? { ...node, content: content.map(sanitizeTableCells) } : node
+}
+
 /** 图片节点数量（表格单元格显示「〔N 图〕」用）。 */
 export function countImages(value: unknown): number {
   const doc = parseDoc(value)

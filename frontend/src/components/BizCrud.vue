@@ -7,7 +7,7 @@
 import { computed, h, onMounted, reactive, ref, watch } from 'vue'
 import { NButton, NDataTable, NDynamicTags, NInput, NModal, NSelect, useDialog, useMessage } from 'naive-ui'
 import type { DataTableColumns, SelectOption } from 'naive-ui'
-import { api } from '@/api/client'
+import { api, TOKEN } from '@/api/client'
 import BizFieldInput from './BizFieldInput.vue'
 import BizFilterBar from './BizFilterBar.vue'
 import EmptyState from './EmptyState.vue'
@@ -34,6 +34,10 @@ const props = defineProps<{
   filterKey?: string
   /** 行级样式钩子（运维记录用：未关闭且超期的行标黄）；返回 class 字符串 */
   rowClass?: (row: Record<string, any>) => string
+  /** 标签列的插入位置：传字段 key，标签列就紧跟该字段（不固定）；不给则固定在末列 */
+  tagsAfter?: string
+  /** 是否出现「导出 Excel」按钮（目前只有运维记录实现了 xlsx 导出，含富文本图片） */
+  exportXlsx?: boolean
 }>()
 const emit = defineEmits<{
   (e: 'extra', row: Record<string, any>): void
@@ -47,6 +51,8 @@ const viewState = useViewStateStore()
 const rows = ref<Record<string, any>[]>([])
 const projects = ref<Record<string, any>[]>([])
 const loading = ref(false)
+/** 导出中：图片要现场缩放，几十张时会有可感知的耗时 */
+const exporting = ref(false)
 const showModal = ref(false)
 const saving = ref(false)
 const editingId = ref<number | null>(null)
@@ -54,6 +60,12 @@ const form = reactive<Record<string, any>>({})
 /** 用户标签不属业务表，单独维护；保存时写 /api/entries/{id}/tags */
 const formTags = ref<string[]>([])
 const checkedRowKeys = ref<(string | number)[]>([])
+/** 每页条数：naive-ui 只要 pagination.pageSize 有值就按受控处理（见 paginationProps），
+ *  所以必须自己持有并接收变更，否则选 20/50 会被覆盖回 10。 */
+const PAGE_SIZES = [10, 20, 50]
+const pageSize = ref<number>(PAGE_SIZES[0])
+/** 记忆键：优先用筛选记忆键（表 kind），保证同一张表在项目页也认同一份设置 */
+const pageKey = computed(() => props.filterKey || props.kind)
 
 const projectOptions = computed(() =>
   projects.value.map(p => ({ label: String(p.name), value: p.id as number })),
@@ -343,6 +355,8 @@ async function load() {
   }
 }
 onMounted(() => {
+  // 每页条数：优先恢复本会话上次的选择（App.vue 用 v-if 切页签，组件会卸载）
+  pageSize.value = viewState.pageSizeFor(pageKey.value) ?? PAGE_SIZES[0]
   load()
   loadViews()
 })
@@ -545,6 +559,69 @@ async function copyRows() {
   }
 }
 
+// ---------------------------------------------------------------- 导出 Excel
+/** 浏览器模式兜底：让浏览器自己下载（桌面窗口里下载默认被禁，见 NotesView 同款处理） */
+async function downloadXlsx(ids: number[]): Promise<number> {
+  const qs = new URLSearchParams({ ids: ids.join(',') })
+  if (props.projectId) qs.set('project_id', String(props.projectId))
+  const res = await fetch('/api/export/incidents.xlsx?' + qs.toString(),
+    { headers: { 'X-OnlyOne-Token': TOKEN } })
+  if (!res.ok) throw new Error(`${res.status} ${await res.text()}`)
+  const skipped = Number(res.headers.get('X-OnlyOne-Skipped-Images') || '0')
+  const blob = await res.blob()
+  const url = URL.createObjectURL(blob)
+  const a = document.createElement('a')
+  a.href = url
+  a.download = `运维记录-${Date.now()}.xlsx`
+  a.click()
+  URL.revokeObjectURL(url)
+  message.success('已交给浏览器下载，请到「下载」文件夹查看')
+  return skipped
+}
+
+/**
+ * 导出 xlsx：有勾选只导勾选行，没勾选导当前筛选结果（与「复制表格」语义一致）。
+ * 桌面端弹系统另存为（pywebview 禁下载，`<a download>` 点了没反应）；
+ * 无桌面壳时接口返回 409，这里回退到浏览器下载。
+ */
+async function exportExcel() {
+  const selected = checkedRowKeys.value
+  const list = selected.length
+    ? rows.value.filter(r => selected.includes(r.id))
+    : filteredRows.value
+  if (!list.length) {
+    message.warning('没有可导出的数据')
+    return
+  }
+  const ids = list.map(r => Number(r.id))
+  exporting.value = true
+  try {
+    const res = await fetch('/api/export/incidents/save', {
+      method: 'POST',
+      headers: { 'X-OnlyOne-Token': TOKEN, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ ids, project_id: props.projectId ?? null }),
+    })
+    if (res.status === 409) {
+      const skipped = await downloadXlsx(ids)
+      if (skipped) message.warning(`${skipped} 张图片读不到，已跳过`, { duration: 8000 })
+      return
+    }
+    if (!res.ok) throw new Error(`${res.status} ${await res.text()}`)
+    const data = await res.json() as {
+      saved: string | null; canceled?: boolean; size?: number; missing?: number
+    }
+    if (data.canceled || !data.saved) return
+    message.success(
+      `已导出 ${list.length} 条：${data.saved}（${((data.size || 0) / 1024).toFixed(0)} KB）`,
+      { duration: 8000 })
+    if (data.missing) message.warning(`${data.missing} 张图片读不到，已跳过`, { duration: 8000 })
+  } catch (e) {
+    message.error('导出失败：' + String(e))
+  } finally {
+    exporting.value = false
+  }
+}
+
 async function openLink(url: string) {
   if (!url) return
   try {
@@ -610,16 +687,47 @@ function rowProps(row: Record<string, any>) {
   }
 }
 
-/** 分页：0 行时整条隐藏（避免"空表还挂着 1 2 >"），有数据时可选每页条数 */
+/** 分页：0 行时整条隐藏（避免"空表还挂着 1 2 >"），有数据时可选每页条数。
+ *
+ * pageSize 必须自己受控：naive-ui 用 vooks 的 useMergedState 合并分页状态，
+ * 只要 pagination.pageSize 有值就走受控分支（use-table-data.mjs:137），
+ * 选 20/50 时写进内部 uncontrolled 状态会被受控值覆盖回 10 —— 这正是
+ * 之前"每页 20/50 没效果"的原因。所以这里显式收 onUpdatePageSize。 */
+function onPageSizeChange(size: number) {
+  pageSize.value = size
+  viewState.setPageSize(pageKey.value, size)
+}
+
 const paginationProps = computed(() => (filteredRows.value.length ? {
-  pageSize: 10,
+  pageSize: pageSize.value,
+  pageSizes: PAGE_SIZES,
   showSizePicker: true,
-  pageSizes: [10, 20, 50],
+  onUpdatePageSize: onPageSizeChange,
   prefix: ({ itemCount }: { itemCount: number | undefined }) => `共 ${itemCount ?? 0} 条`,
 } : false))
 
+/** 标签列宽度：跟在正文里可以比末列窄一点（末列要容下固定定位的留白） */
+const TAGS_WIDTH_INLINE = 108
+const TAGS_WIDTH_FIXED = 120
+/** 操作列宽度：两个 tiny 按钮 / 带「关联条目」时三个 */
+const ACTIONS_WIDTH = computed(() => (props.extra ? 196 : 116))
+/** 多选列没有显式宽度，naive 默认 40 */
+const SELECTION_WIDTH = 40
+
+function tagColumn(): DataTableColumns[number] {
+  return {
+    title: '标签',
+    key: '__tags',
+    width: props.tagsAfter ? TAGS_WIDTH_INLINE : TAGS_WIDTH_FIXED,
+    // 只有留在末列时才固定：插在正文中间固定住会遮住后面的列
+    ...(props.tagsAfter ? {} : { fixed: 'right' as const }),
+    render: (row: any) => renderTags(row),
+  }
+}
+
 const columns = computed<DataTableColumns>(() => {
   const cols: DataTableColumns = [{ type: 'selection' }]
+  let tagsPlaced = false
   for (const f of visibleFields.value.filter(x => !x.hideInTable)) {
     cols.push({
       title: f.label,
@@ -628,16 +736,18 @@ const columns = computed<DataTableColumns>(() => {
       ellipsis: { tooltip: true },
       render: (row: any) => renderCell(f, row),
     })
+    // tagsAfter 指向的字段后面立刻插入标签列；找不到就退回末列固定（不静默丢列）
+    if (props.tagsAfter && f.key === props.tagsAfter) {
+      cols.push(tagColumn())
+      tagsPlaced = true
+    }
   }
+  if (!tagsPlaced) cols.push(tagColumn())
   cols.push({
     // 也固定在右侧：表格总宽超过容器时，放在中间会被固定操作列压住、看不见
-    title: '标签', key: '__tags', width: 120, fixed: 'right',
-    render: (row: any) => renderTags(row),
-  })
-  cols.push({
     title: '操作',
     key: '__actions',
-    width: props.extra ? 230 : 160,
+    width: ACTIONS_WIDTH.value,
     fixed: 'right',
     render: (row: any) => h('div', {
       class: 'row',
@@ -653,6 +763,15 @@ const columns = computed<DataTableColumns>(() => {
   })
   return cols
 })
+
+/** 横向滚动宽度 = 各列宽度之和：写死数字会在改列宽后失效（原先 1344 已小于实际列宽合计） */
+const scrollX = computed(() => {
+  let total = SELECTION_WIDTH
+  for (const f of visibleFields.value.filter(x => !x.hideInTable)) total += f.width ?? 140
+  total += props.tagsAfter ? TAGS_WIDTH_INLINE : TAGS_WIDTH_FIXED
+  total += ACTIONS_WIDTH.value
+  return total
+})
 </script>
 
 <template>
@@ -664,6 +783,12 @@ const columns = computed<DataTableColumns>(() => {
       <n-button size="small" quaternary @click="load">刷新</n-button>
       <n-button size="small" quaternary :disabled="!checkedRowKeys.length" @click="copyRows">
         复制表格（TSV）
+      </n-button>
+      <n-button
+        v-if="exportXlsx" size="small" quaternary :loading="exporting" @click="exportExcel"
+        title="导出当前筛选结果（有勾选则只导勾选行），富文本里的截图会一并嵌入"
+      >
+        导出 Excel
       </n-button>
       <n-button size="small" :disabled="!checkedRowKeys.length" type="error" quaternary
                 @click="batchRemove">
@@ -697,7 +822,7 @@ const columns = computed<DataTableColumns>(() => {
       :row-key="(row: any) => row.id"
       :columns="columns" :data="filteredRows" :loading="loading"
       :row-props="rowProps"
-      :bordered="false" size="small" :scroll-x="1344"
+      :bordered="false" size="small" :scroll-x="scrollX"
       :pagination="paginationProps"
     >
       <template #empty>

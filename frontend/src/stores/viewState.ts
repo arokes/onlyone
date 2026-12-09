@@ -24,12 +24,15 @@ export type FilterState = Record<string, any>
 interface State {
   notes: NotesViewState
   filters: Record<string, FilterState>
+  /** 每页条数：按筛选键（表 kind）记忆，切页签回来不丢 */
+  pageSizes: Record<string, number>
 }
 
 export const useViewStateStore = defineStore('viewState', {
   state: (): State => ({
     notes: { bookId: null, sectionId: null, noteId: null },
     filters: {},
+    pageSizes: {},
   }),
   actions: {
     setNotes(patch: Partial<NotesViewState>) {
@@ -40,6 +43,12 @@ export const useViewStateStore = defineStore('viewState', {
     },
     filtersFor(key: string): FilterState | null {
       return this.filters[key] ?? null
+    },
+    setPageSize(key: string, size: number) {
+      this.pageSizes[key] = size
+    },
+    pageSizeFor(key: string): number | null {
+      return this.pageSizes[key] ?? null
     },
   },
 })

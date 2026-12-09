@@ -1,7 +1,11 @@
 <script setup lang="ts">
 /**
- * 概览（2026-11-25）：默认落地页。只读聚合，所有点击都跳到对应页签去处理，
- * 不在本页开第二套编辑入口。
+ * 概览（2026-11-25，2026-12-03 调整为「本页只读预览」）：
+ * 默认落地页，只读聚合。点列表项在概览内直接开抽屉预览，不跳页；抽屉底部的
+ * 「在搜索页打开 / 在记事本中编辑 / 去编辑」是唯一出口，编辑入口仍然只有对应页签一处。
+ *
+ * 这样做的取舍：概览保留清单与滚动位置（连看几条不用来回跳），但预览渲染是第二套实现，
+ * 所以只读、且与详情页共用数据接口，不做任何写回。
  *
  * 数据全部来自 `GET /api/overview`（见 backend/onlyone/overview.py）：
  * 超期判定已由后端算好（days_open / overdue），前端只负责显示，不重算，
@@ -10,6 +14,9 @@
 import { computed, onMounted, onUnmounted, ref } from 'vue'
 import { NButton, useDialog, useMessage } from 'naive-ui'
 import EmptyState from '@/components/EmptyState.vue'
+import EntryPreviewDrawer from '@/components/EntryPreviewDrawer.vue'
+import NotePreviewDrawer from '@/components/NotePreviewDrawer.vue'
+import IncidentPreviewDrawer from '@/components/IncidentPreviewDrawer.vue'
 import { incidentToneClass } from '@/components/incident-options'
 import { api } from '@/api/client'
 import { useJumpStore } from '@/stores/jump'
@@ -157,13 +164,51 @@ function fileQuery(row: RecentFile): string {
   return title.replace(/\.[A-Za-z0-9]{1,5}$/, '').trim() || title
 }
 
+/* —— 内联只读预览（2026-12-03）——
+ * 抽屉只读，三条链路各用一个独立组件；跳转按钮放抽屉底部，
+ * 把「看一眼」和「去处理」分开，避免误改。 */
+const filePreview = ref<RecentFile | null>(null)
+const filePreviewShow = ref(false)
+const notePreview = ref<RecentNote | null>(null)
+const notePreviewShow = ref(false)
+const incidentPreview = ref<OpenIncident | null>(null)
+const incidentPreviewShow = ref(false)
+
 function openFile(row: RecentFile) {
   if (row.entry_id == null) {
     message.warning('该文件已不在索引中，可在「索引目录」里重建索引后重试')
     return
   }
-  // 带文件名一起跳：搜索页会以它为关键词检索，关掉预览后能看到结果列表而不是空页面
+  filePreview.value = row
+  filePreviewShow.value = true
+}
+
+/** 文件：去搜索页处理。带文件名一起跳，关掉预览后能看到围绕它的结果而不是空页面 */
+function gotoFileInSearch() {
+  const row = filePreview.value
+  if (!row || row.entry_id == null) return
+  filePreviewShow.value = false
   jump.jumpToEntry(row.entry_id, fileQuery(row))
+}
+
+function openNote(row: RecentNote) {
+  notePreview.value = row
+  notePreviewShow.value = true
+}
+
+function gotoNoteInNotes(id: number) {
+  notePreviewShow.value = false
+  jump.jumpToNote(id)
+}
+
+function openIncident(row: OpenIncident) {
+  incidentPreview.value = row
+  incidentPreviewShow.value = true
+}
+
+function gotoIncidentInTab(id: number) {
+  incidentPreviewShow.value = false
+  jump.jumpToIncident(id)
 }
 
 function formatWhen(raw: string | null | undefined): string {
@@ -263,7 +308,7 @@ function backupNow() {
           <div v-for="it in data.open_incidents" :key="it.id"
                class="home-row" :class="{ overdue: it.overdue }"
                role="button" tabindex="0" :title="it.symptom || it.title"
-               @click="jump.jumpToIncident(it.id)" @keydown.enter="jump.jumpToIncident(it.id)">
+               @click="openIncident(it)" @keydown.enter="openIncident(it)">
             <span class="dot" />
             <span class="cell-main">{{ it.title }}</span>
             <span class="tag" :class="incidentToneClass(it.category)">{{ it.category || '未分类' }}</span>
@@ -283,7 +328,7 @@ function backupNow() {
         <template v-if="data?.recent_notes.length">
           <div v-for="n in data.recent_notes" :key="n.id" class="home-row"
                role="button" tabindex="0"
-               @click="jump.jumpToNote(n.id)" @keydown.enter="jump.jumpToNote(n.id)">
+               @click="openNote(n)" @keydown.enter="openNote(n)">
             <span class="cell-main">{{ n.title }}</span>
             <span class="tag">{{ n.section }}</span>
             <span class="cell-time">{{ formatWhen(n.updated_at) }}</span>
@@ -326,6 +371,24 @@ function backupNow() {
         </div>
       </section>
     </div>
+
+    <entry-preview-drawer
+      v-model:show="filePreviewShow" :entry-id="filePreview?.entry_id ?? null"
+    >
+      <template #actions>
+        <n-button size="small" @click="gotoFileInSearch">在搜索页打开</n-button>
+      </template>
+    </entry-preview-drawer>
+
+    <note-preview-drawer
+      v-model:show="notePreviewShow" :note-id="notePreview?.id ?? null"
+      :section="notePreview?.section ?? ''" @open-in-notes="gotoNoteInNotes"
+    />
+
+    <incident-preview-drawer
+      v-model:show="incidentPreviewShow" :incident-id="incidentPreview?.id ?? null"
+      @open-in-incidents="gotoIncidentInTab"
+    />
   </div>
 </template>
 
